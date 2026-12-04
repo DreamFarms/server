@@ -18,19 +18,33 @@ INSERT INTO esgcafe.ingredient (name, code) VALUES
                                           ('Vanilla', 2015),
                                           ('Sausage', 2016);
 
--- Insert foods
+-- Insert foods(category : bread로 수정한 버전)
 INSERT INTO esgcafe.food (name, code, category, price) VALUES
                             ('Sandwich', 1000, 'bread', 500),
-                            ('Donut_Chocolate', 1001, 'dessert', 300),
-                            ('ButterBar_Plane', 1002, 'dessert', 200),
-                            ('RollCake_Chocolate', 1003, 'dessert', 700),
-                            ('RollCake_Strawberry', 1004, 'dessert', 700),
+                            ('Donut_Chocolate', 1001, 'bread', 300),
+                            ('ButterBar_Plane', 1002, 'bread', 200),
+                            ('RollCake_Chocolate', 1003, 'bread', 700),
+                            ('RollCake_Strawberry', 1004, 'bread', 700),
                             ('ButterRoll_Salted', 1005, 'bread', 200),
                             ('Bread_Melon', 1006, 'bread', 200),
-                            ('Cake_Strawberry', 1007, 'dessert', 200),
-                            ('Cookie_Strawberry', 1008, 'dessert', 150),
+                            ('Cake_Strawberry', 1007, 'bread', 200),
+                            ('Cookie_Strawberry', 1008, 'bread', 150),
                             ('DinnerRoll', 1009, 'bread', 200),
-                            ('Apple_Pie', 1010, 'dessert', 1500);
+                            ('Apple_Pie', 1010, 'bread', 1500);
+
+-- Insert foods(category : dessert 포함 dml)
+# INSERT INTO esgcafe.food (name, code, category, price) VALUES
+#                                                            ('Sandwich', 1000, 'bread', 500),
+#                                                            ('Donut_Chocolate', 1001, 'dessert', 300),
+#                                                            ('ButterBar_Plane', 1002, 'dessert', 200),
+#                                                            ('RollCake_Chocolate', 1003, 'dessert', 700),
+#                                                            ('RollCake_Strawberry', 1004, 'dessert', 700),
+#                                                            ('ButterRoll_Salted', 1005, 'bread', 200),
+#                                                            ('Bread_Melon', 1006, 'bread', 200),
+#                                                            ('Cake_Strawberry', 1007, 'dessert', 200),
+#                                                            ('Cookie_Strawberry', 1008, 'dessert', 150),
+#                                                            ('DinnerRoll', 1009, 'bread', 200),
+#                                                            ('Apple_Pie', 1010, 'dessert', 1500);
 
 -- Insert food_recipe
 -- Sandwich

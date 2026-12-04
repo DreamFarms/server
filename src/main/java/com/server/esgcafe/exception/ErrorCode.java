@@ -23,6 +23,8 @@ public enum ErrorCode {
     RECIPE_NOT_UNLOCKED(HttpStatus.BAD_REQUEST, "해금하지 않은 레시피입니다."),
     KNEADING_RECIPE_NOT_FOUND(HttpStatus.NOT_FOUND, "반죽에 사용할 레시피가 없습니다."),
     KNEADING_ATTEMPT_NOT_FOUND(HttpStatus.NOT_FOUND, "해당 반죽 시도를 찾을 수 없습니다."),
+    KNEADING_ATTEMPT_NOT_COMPLETED(HttpStatus.CONFLICT, "아직 정산되지 않은 반죽 시도입니다."),
+    INSUFFICIENT_DOUGH(HttpStatus.BAD_REQUEST, "반죽이 부족합니다."),
     INVALID_KNEADING_GRADE(HttpStatus.BAD_REQUEST, "반죽 등급은 A, B, C, FAIL 중 하나여야 합니다."),
     KNEADING_RESULT_CONFLICT(HttpStatus.CONFLICT, "이미 다른 등급으로 처리된 반죽 결과입니다."),
     INVALID_AUDIENCE(HttpStatus.UNAUTHORIZED, "ID 토큰의 대상(audience)이 유효하지 않습니다."),

@@ -12,132 +12,98 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.stream.Collectors;
+import java.util.Optional;
 
 @Service
 @Slf4j
 @RequiredArgsConstructor
 public class FoodService {
 
-    private final FoodRepository foodRepository;
     private final UserRepository userRepository;
     private final UserInventoryRepository userInventoryRepository;
+    private final KneadingAttemptRepository kneadingAttemptRepository;
 
+    @Transactional(readOnly = true)
     public FoodCheckResponse checkUserCanMakeFood(FoodCheckRequest request) {
-
-        log.info("🍞 checkUserCanMakeFood 시작 - 닉네임: {}, 음식 이름: {}", request.getNickname(), request.getFoodName());
+        if (request == null) {
+            throw new AppException(ErrorCode.INVALID_REQUEST);
+        }
+        validateAttemptRequest(request.getNickname(), request.getAttemptNo());
 
         User user = userRepository.findByNickName(request.getNickname())
                 .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND));
+        Food food = findBakingFood(user, request.getAttemptNo());
+        int doughCount = findInventory(userInventoryRepository.findByUser(user), food, ItemType.DOUGH)
+                .map(UserInventory::getCount)
+                .orElse(0);
 
-        Food food = foodRepository.findByName(request.getFoodName())
-                .orElseThrow(() -> new AppException(ErrorCode.FOOD_NOT_FOUND));
-
-        List<UserInventory> userInventories = userInventoryRepository.findByUser(user);
-        List<FoodIngredientDTO> foodIngredientDTOs = new ArrayList<>();
-
-        // 음식의 모든 레시피를 확인
-        for (FoodRecipe recipe : food.getRecipes()) {
-            Ingredient ingredient = recipe.getIngredient();
-            int requiredQuantity = recipe.getQuantity();
-            String ingredientName = ingredient.getName();
-
-            // RemainingIngredient에 맞춰 비교하는 부분
-            UserInventory userInventory = userInventories.stream()
-                    .filter(inventory -> inventory.getItemType() == ItemType.INGREDIENT &&
-                            inventory.getFoodOrIngredientNo().equals(ingredient.getIngredientNo())) // ingredientNo로 비교
-                    .findFirst()
-                    .orElse(null);
-
-            log.info("🍞 검사 중인 재료 - 이름: {}, 필요한 개수: {}, 유저가 가진 개수: {}",
-                    ingredientName, requiredQuantity,
-                    userInventory != null ? userInventory.getCount() : 0);
-
-            if (userInventory == null || userInventory.getCount() < requiredQuantity) {
-                FoodCheckResponse response = FoodCheckResponse.cannotMake("재료가 부족하여 빵을 만들 수 없습니다.");
-                log.info("🍞 checkUserCanMakeFood 실패 - 닉네임: {}, 메시지: {}", request.getNickname(), response.getMessage());
-
-                return response;
-            }
-
-            // 필요한 재료 DTO 추가
-            foodIngredientDTOs.add(new FoodIngredientDTO(ingredientName, requiredQuantity));
-        }
-
-        List<UserRewardDTO> userRewardDTOs = userInventories.stream()
-                .filter(inventory -> inventory.getItemType() == ItemType.INGREDIENT)
-                .map(inventory -> new UserRewardDTO(inventory.getFoodOrIngredientNo().toString(), inventory.getCount()))
-                .collect(Collectors.toList());
-
-        FoodCheckResponse response = FoodCheckResponse.canMake("빵을 만들 수 있습니다.", foodIngredientDTOs, userRewardDTOs);
-        log.info("🍞 checkUserCanMakeFood 성공 - 닉네임: {}, 메시지: {}", request.getNickname(), response.getMessage());
-        log.info("🍞 필요한 재료: {}", foodIngredientDTOs);
-        log.info("🍞 유저 보유 재료: {}", userRewardDTOs);
-
-        return response;
+        return new FoodCheckResponse(request.getAttemptNo(), food.getName(), doughCount, doughCount > 0);
     }
 
     @Transactional
     public FoodUpdateResponse updateUserRewardsAndBread(FoodUpdateRequest request) {
+        if (request == null || request.getBreadCount() == null || request.getBreadCount() < 0) {
+            throw new AppException(ErrorCode.INVALID_REQUEST);
+        }
+        validateAttemptRequest(request.getNickname(), request.getAttemptNo());
 
-        log.info("🍞 userInventory 업데이트 및 리워드 차감 시작 - 요청: {}", request);
-
-        User user = userRepository.findByNickName(request.getNickname())
+        User user = userRepository.findByNickNameForUpdate(request.getNickname())
                 .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND));
+        Food food = findBakingFood(user, request.getAttemptNo());
+        List<UserInventory> inventory = userInventoryRepository.findByUserForUpdate(user);
+        UserInventory dough = findInventory(inventory, food, ItemType.DOUGH).orElse(null);
+        UserInventory bread = findInventory(inventory, food, ItemType.FOOD).orElse(null);
+        int doughCount = dough == null ? 0 : dough.getCount();
+        int breadCount = bread == null ? 0 : bread.getCount();
+        int madeCount = request.getBreadCount();
 
-        Food food = foodRepository.findByName(request.getFoodName())
-                .orElseThrow(() -> new AppException(ErrorCode.FOOD_NOT_FOUND));
+        if (madeCount > doughCount) {
+            throw new AppException(ErrorCode.INSUFFICIENT_DOUGH);
+        }
+        if (madeCount > Integer.MAX_VALUE - breadCount) {
+            throw new AppException(ErrorCode.INVALID_REQUEST);
+        }
 
-        List<UserInventory> userInventories = userInventoryRepository.findByUser(user);
-
-        // 몇 개를 만드는지 (값이 없거나 0이면 1개로 간주)
-        int makeCount = Math.max(1, request.getBreadCount());
-
-        // 레시피 기준으로 서버가 직접 차감
-        for (FoodRecipe recipe : food.getRecipes()) {
-            Ingredient ingredient = recipe.getIngredient();
-            int needed = recipe.getQuantity() * makeCount;
-
-            UserInventory userInventory = userInventories.stream()
-                    .filter(inventory -> inventory.getItemType() == ItemType.INGREDIENT &&
-                            inventory.getFoodOrIngredientNo().equals(ingredient.getIngredientNo()))
-                    .findFirst()
-                    .orElseThrow(() -> new AppException(ErrorCode.INSUFFICIENT_INGREDIENTS));
-
-            if (userInventory.getCount() < needed) {
-                log.warn("🍞 재료 부족 - {} 필요 {}, 보유 {}", ingredient.getName(), needed, userInventory.getCount());
-                throw new AppException(ErrorCode.INSUFFICIENT_INGREDIENTS);
+        if (madeCount > 0) {
+            dough.subtractInventoryCount(madeCount);
+            if (bread == null) {
+                userInventoryRepository.save(UserInventory.builder()
+                        .user(user)
+                        .foodOrIngredientNo(food.getFoodNo())
+                        .itemType(ItemType.FOOD)
+                        .count(madeCount)
+                        .build());
+            } else {
+                bread.addInventoryCount(madeCount);
             }
-
-            userInventory.updateCount(userInventory.getCount() - needed);
-            userInventoryRepository.save(userInventory);
         }
 
-        // 만든 빵을 유저 인벤토리에 추가 (이미 있으면 개수 증가, 없으면 새로 생성)
-        UserInventory breadInventory = userInventories.stream()
-                .filter(inventory -> inventory.getItemType() == ItemType.FOOD &&
-                        inventory.getFoodOrIngredientNo().equals(food.getFoodNo()))
-                .findFirst()
-                .orElse(null);
+        log.info("🍞 굽기 결과 저장 - userNo: {}, attemptNo: {}, foodNo: {}, 차감: {}, 지급: {}",
+                user.getUserNo(), request.getAttemptNo(), food.getFoodNo(), madeCount, madeCount);
+        return new FoodUpdateResponse(true, LocalDateTime.now(), request.getAttemptNo(), food.getName(),
+                madeCount, doughCount - madeCount, breadCount + madeCount);
+    }
 
-        if (breadInventory != null) {
-            breadInventory.addInventoryCount(makeCount);
-            log.info("🍞 기존 빵 개수 증가 - name: {}, itemType: {}, foodNo: {}, +{}개 → 총 {}개",
-                    food.getName(), ItemType.FOOD, food.getFoodNo(), makeCount, breadInventory.getCount());
-        } else {
-            breadInventory = UserInventory.builder()
-                    .user(user)
-                    .foodOrIngredientNo(food.getFoodNo())
-                    .itemType(ItemType.FOOD)
-                    .count(makeCount)
-                    .build();
-            log.info("🍞 신규 빵 인벤토리 생성 - name: {}, itemType: {}, foodNo: {}, {}개",
-                    food.getName(), ItemType.FOOD, food.getFoodNo(), makeCount);
+    private Food findBakingFood(User user, Long attemptNo) {
+        KneadingAttempt attempt = kneadingAttemptRepository.findByAttemptNoAndUser(attemptNo, user)
+                .orElseThrow(() -> new AppException(ErrorCode.KNEADING_ATTEMPT_NOT_FOUND));
+        if (attempt.getGrade() == null) {
+            throw new AppException(ErrorCode.KNEADING_ATTEMPT_NOT_COMPLETED);
         }
-        userInventoryRepository.save(breadInventory);
-        log.info("🍞 userInventory 업데이트 및 리워드 차감 성공 (빵 {}개분)", makeCount);
-        return new FoodUpdateResponse(true, LocalDateTime.now());
+        return attempt.getFood();
+    }
+
+    private Optional<UserInventory> findInventory(List<UserInventory> inventory, Food food, ItemType itemType) {
+        return inventory.stream()
+                .filter(item -> item.getItemType() == itemType
+                        && food.getFoodNo().equals(item.getFoodOrIngredientNo()))
+                .findFirst();
+    }
+
+    private void validateAttemptRequest(String nickname, Long attemptNo) {
+        if (nickname == null || nickname.isBlank() || attemptNo == null || attemptNo <= 0) {
+            throw new AppException(ErrorCode.INVALID_REQUEST);
+        }
     }
 }
